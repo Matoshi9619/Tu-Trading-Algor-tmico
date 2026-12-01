@@ -1,6 +1,6 @@
 {
  "inicio": "2026-10-07",
- "ultima": "2026-11-25",
+ "ultima": "2026-11-30",
  "historial": [
   {
    "fecha": "2026-10-07",
@@ -306,6 +306,15 @@
    "2. Cruce de medias 50/200": 9212.12,
    "3. Filtro de tendencia": 9212.12,
    "4. Rotación por momentum": 9301.3,
+   "5. Rebote de corto plazo RSI": 9838.29
+  },
+  {
+   "fecha": "2026-11-30",
+   "0. Comprar y mantener SPY": 9420.6,
+   "1. Cartera 60/40": 9760.86,
+   "2. Cruce de medias 50/200": 9420.6,
+   "3. Filtro de tendencia": 9420.6,
+   "4. Rotación por momentum": 9418.53,
    "5. Rebote de corto plazo RSI": 9838.29
   }
  ],
