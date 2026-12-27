@@ -1302,7 +1302,12 @@ fetch("data.json?v=" + Date.now(), {cache: "no-store"})
   .then(d => { D = d; pintar(); })
   .catch(() => { $app.innerHTML = '<div class="cargando"><b>No se pudieron cargar los datos.</b><br>Revisa la conexión a internet y vuelve a abrir la app.</div>'; });
 
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+if ("serviceWorker" in navigator) {
+  // busca una versión nueva cada vez que se abre la app; si llega, recarga sola una vez
+  const habia = !!navigator.serviceWorker.controller; let recargo = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (habia && !recargo) { recargo = true; location.reload(); } });
+  navigator.serviceWorker.register("sw.js").then(r => r.update()).catch(() => {});
+}
 </script>
 </body>
 </html>
