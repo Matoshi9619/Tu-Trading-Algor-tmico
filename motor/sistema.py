@@ -341,7 +341,23 @@ def main():
             n = tg_enviar("🔔 Prueba: los avisos de Mi sistema funcionan.\n\n" + (tg_texto_decision(ult, estado["decisiones"][ult], res, cfg) if ult else ""))
             print(f"Mensaje de prueba enviado a {n} celular(es)." if n else "No hay nadie conectado: abre tu bot en Telegram y toca Iniciar (/start).")
 
+    # Para la competencia de robots y el simulador de la app: misma cuenta, pero desde el 7 oct 2026
+    # (inicio de la competencia). Antes del 24 dic son decisiones repetidas sin ver el futuro; después, en vivo.
+    umbral = cfg.get("umbral", 0.53)
+    def de_probs(ruta):
+        return {f: {"pos": int(pr > umbral), "prob": pr} for f, pr in cargar(ruta, {"probs": {}})["probs"].items()}
+    repetidas = de_probs(os.path.join(RAIZ, "sistema", "prueba_probs.json"))
+    examen = de_probs(os.path.join(RAIZ, "sistema", "historial_ia.json"))
+    vivo = estado["decisiones"]
+    comp = valorar({"decisiones": {**repetidas, **vivo}}, cierres, 10000)
+    larga = valorar({"decisiones": {**examen, **repetidas, **vivo}}, cierres, 10000)
+    robot = {"inicio_vivo": min(vivo) if vivo else None,
+             "serie": [[f, v] for f, v, _ in comp["curva"]], "valor": comp["valor"],
+             "diario": [[f, v] for f, v, _ in larga["curva"][-300:]],
+             "pos": vivo[ult]["pos"] if ult else 0} if comp["curva"] else None
+
     salida = {
+        "robot": robot,
         "actualizado": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%MZ"),
         "activo": bool(cfg.get("activo", True)),
         "umbral": cfg.get("umbral", 0.53),

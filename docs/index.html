@@ -204,9 +204,9 @@ footer{margin-top:30px;color:var(--suave);font-size:14px;text-align:center}
 
 <script>
 "use strict";
-const COLORES = ["var(--r1)","var(--r2)","var(--r3)","var(--r4)","var(--r5)","var(--r6)"];
-const HEX_CLARO = ["#7D8796","#B08D57","#1F3A5F","#2E86AB","#7B4FA0","#D9822B"];
-const HEX_OSCURO = ["#9AA4B2","#C9A35F","#7FA7D6","#38BDF8","#B48CE0","#F0A35C"];
+const COLORES = ["var(--r1)","var(--r2)","var(--r3)","var(--r4)","var(--r5)","var(--r6)","var(--verde-btn)"];
+const HEX_CLARO = ["#7D8796","#B08D57","#1F3A5F","#2E86AB","#7B4FA0","#D9822B","#157F3D"];
+const HEX_OSCURO = ["#9AA4B2","#C9A35F","#7FA7D6","#38BDF8","#B48CE0","#F0A35C","#4ADE80"];
 let HEX = HEX_CLARO.slice();
 const ACT = {SPY:"Acciones de EE. UU.",EFA:"Acciones del resto del mundo",IEF:"Bonos del gobierno de EE. UU.",SHY:"Bonos de corto plazo"};
 const MESES = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
@@ -358,7 +358,7 @@ function inicio() {
       <span class="fila" style="margin-top:6px">
         <span class="pill ${clase(gan)}">${flecha(gan / c.inicial)} ${pct(gan / c.inicial)} en total</span>
         ${ayer ? `<span class="pill ${clase(v / ayer - 1)}">${flecha(v / ayer - 1)} ${pct(v / ayer - 1, 2)} desde la última vez</span>` : ""}</span>
-      <span class="chica" style="display:block;margin-top:8px">${c.auto && c.sigue != null ? `🤖 Lo maneja el robot «${esc(D.robots.robots[c.sigue].nombre)}»` : "Tú decides cuándo comprar y vender"} · Toca para abrir</span></button>`;
+      <span class="chica" style="display:block;margin-top:8px">${c.auto && c.sigue != null ? `🤖 Lo maneja el robot «${esc(nombreRobot(c.sigue))}»` : "Tú decides cuándo comprar y vender"} · Toca para abrir</span></button>`;
   } else {
     juego = `<div class="tarjeta"><h3>💼 Empieza tu juego de práctica</h3>
       <p class="chica">Recibe US$ 100 de mentira y aprende a invertir con precios reales, sin riesgo.</p>
@@ -475,7 +475,27 @@ const FICHAS = [
    bien: "Arriesga muy poco: casi nunca está invertido.",
    mal: "Por lo mismo, gana poco: se pierde la mayoría de las subidas.",
    porque: "Prueba la idea de «comprar barato después de un mal día»."},
+  {emoji: "🧠", idea: "Una inteligencia artificial que cada tarde decide si quedarse en acciones de EE. UU. hasta el día siguiente o salirse a efectivo por precaución.",
+   decide: "Todos los días de bolsa, a la 1:30 p.m. de Lima. Cambia de idea seguido: unas 80 veces al año.",
+   donde: "O 100% acciones de EE. UU., o 100% en efectivo.",
+   bien: "Cuando vienen días de mucho nerviosismo: muchas veces se sale antes.",
+   mal: "En subidas tranquilas y largas: a veces se sale y se pierde parte de la subida.",
+   porque: "Es el sistema autónomo de Ricardo. En el examen de 2012 a 2026 ganó 9.4% al año (sin hacer nada: 12.5%), con sustos algo más pequeños. Todo el detalle está en «Mi sistema»."},
 ];
+/* el sistema autónomo entra a la competencia y al simulador como el robot n.º 7 */
+function nombreRobot(i) { const r = D && D.robots.robots[i]; return r ? r.nombre : (i === 6 ? "Mi sistema (IA)" : "robot"); }
+function unirRobotIA() {
+  if (!D || !D.robots || !S || !S.robot) return;
+  const R = D.robots.robots.filter(r => r.id !== "6"), x = S.robot;
+  // mismas fechas que los demás robots, para que los gráficos y rankings comparen día con día
+  const fechas = new Set(R[0].serie.map(p => p[0])), serie = x.serie.filter(p => fechas.has(p[0]));
+  if (serie.length < 2) return;
+  const fin = R[0].serie[R[0].serie.length - 1][0], enFin = serie.find(p => p[0] === fin);
+  R.push({id: "6", nombre: "Mi sistema (IA)", corta: FICHAS[6].idea, larga: FICHAS[6].porque,
+    valor: enFin ? enFin[1] : serie[serie.length - 1][1], pesos: x.pos ? {SPY: 1} : {}, serie, diario: x.diario.filter(p => p[0] <= fin),
+    nota: x.inicio_vivo ? `En vivo desde el ${fecha(x.inicio_vivo)}. Los días anteriores se repitieron después, con los datos que había cada día y sin ver el futuro.` : ""});
+  D.robots.robots = R;
+}
 function ficha(i, sinIdea) {
   const f = FICHAS[i], crisis = (D.historia.crisis || []).map(c => {
     const x = c.robots[i]; return x ? `<li>${esc(c.titulo)}: <b class="${clase(x.cambio)}" style="background:none">${pct(x.cambio, 0)}</b></li>` : ""; }).join("");
@@ -512,6 +532,7 @@ function robots() {
       <p style="margin:6px 0 8px">${FICHAS[i].emoji} ${FICHAS[i].idea}</p>
       <div class="fila"><span class="grande">${usd(r.valor * k, 2)}</span><span class="pill ${clase(c / ini)}">${flecha(c / ini)} ${pct(c / ini)}</span></div>
       <p style="margin:8px 0 0"><b>Ahora tiene:</b> ${esc(tiene(r.pesos))}</p>
+      ${r.nota ? `<p class="chica" style="margin:8px 0 0">ℹ️ ${esc(r.nota)}</p>` : ""}
       <div class="larga oculto" style="margin-top:12px;border-top:1px solid var(--borde);padding-top:12px">${ficha(i, true)}</div>
       <div class="mas">Toca para conocerlo mejor ▾</div></div>`;
   }).join("");
@@ -800,6 +821,8 @@ function ventanaTxt(w) {
 /* cuánto ganó cada robot en una ventana de tiempo, siguiendo sus mismas reglas, con el precio de esta hora */
 function gananciaVentana(i, w) {
   const r = D.robots.robots[i], dd = D.historia.diario, f = robotAhora(r) / r.valor;
+  if (r.diario) { const c = r.diario, L = c.length, n = w === "hoy" ? (enCursoHoy() ? 0 : 1) : DIAS_V[w];
+    return c[L - 1][1] * f / c[Math.max(0, L - 1 - n)][1] - 1; }
   if (!dd) return gananciaRobot(r, D.robots.inicio);
   const c = dd.curvas[String(i)], L = c.length;
   const n = w === "hoy" ? (enCursoHoy() ? 0 : 1) : DIAS_V[w];
@@ -1052,6 +1075,7 @@ function simulador() {
     return `<li><b>${ACT[k]}</b><br>Pusiste ${usd(puse, 2)} → hoy vale <b>${usd(v, 2)}</b><br>
       <span class="${clase(g)}" style="background:none;font-weight:700">${g >= 0 ? "Vas ganando" : "Vas perdiendo"} ${usd(Math.abs(g), 2)}</span></li>`;
   }).join("");
+  if (!R[simRobot]) simRobot = 0;
   const rb = R[simRobot];
   const ops = c.ops.slice(0, 20).map(o => `<li><span class="chica">${cuandoTxt(o.f)}</span><br>
     <b class="${o.a === "compró" ? "sube" : "baja"}" style="background:none">${o.a === "compró" ? "Compraste" : "Vendiste"}</b> ${esc(ACT[o.t])} por ${usd(o.m, 2)}${o.p ? ` <span class="chica">(precio ${usd(o.p, 2)})</span>` : ""}</li>`).join("")
@@ -1063,7 +1087,7 @@ function simulador() {
   <div class="banner"><span class="chica">Todo mi dinero de práctica vale hoy</span>
     <b style="font-size:40px;margin:4px 0">${usd(total, 2)}</b>${enSoles(total)}
     <span>Empecé con ${usd(c.inicial, 2)} → ${gan >= 0 ? "voy ganando" : "voy perdiendo"} <b>${usd(Math.abs(gan), 2)} (${pct(gan / c.inicial)})</b></span>
-    ${c.auto && c.sigue != null ? `<span class="chica" style="display:block;margin-top:8px">🤖 Mi dinero lo maneja el robot «${esc(R[c.sigue].nombre)}»</span>` : ""}</div>
+    ${c.auto && c.sigue != null ? `<span class="chica" style="display:block;margin-top:8px">🤖 Mi dinero lo maneja el robot «${esc(nombreRobot(c.sigue))}»</span>` : ""}</div>
   <div class="grid2" style="grid-template-columns:1fr 1fr">
     <div class="tarjeta" style="margin:0"><span class="chica">💵 Efectivo<br>(guardado, no se mueve)</span><div class="grande" style="font-size:26px">${usd(c.efectivo, 2)}</div></div>
     <div class="tarjeta" style="margin:0"><span class="chica">📦 Invertido<br>(sube y baja con el precio)</span><div class="grande" style="font-size:26px">${usd(invertido, 2)}</div></div>
@@ -1102,7 +1126,7 @@ function simulador() {
   ${comparativa(c)}
 
   <h2>🤖 ¿No sabes qué hacer? Deja que un robot decida</h2>
-  ${c.auto && c.sigue != null ? `<div class="aviso" style="border-color:var(--verde);background:var(--verde-f)"><b>Ahora tu dinero lo maneja «${esc(R[c.sigue].nombre)}».</b><br>
+  ${c.auto && c.sigue != null ? `<div class="aviso" style="border-color:var(--verde);background:var(--verde-f)"><b>Ahora tu dinero lo maneja «${esc(nombreRobot(c.sigue))}».</b><br>
      Cada vez que abras el simulador, si el robot cambió de idea, tu dinero se acomoda solo.
      <button class="chip ancho" style="margin-top:10px" onclick="apagarAuto()">Apagar: quiero decidir yo</button></div>` : ""}
   <div class="tarjeta"><h3>🧭 ¿Cuál elijo? Que la app te sugiera uno</h3>
@@ -1174,7 +1198,7 @@ function recargarDatos() {
   const b = document.getElementById("btnRecargar"); if (b) { b.disabled = true; b.textContent = "Actualizando…"; }
   Promise.all([fetch("data.json?v=" + Date.now(), {cache: "no-store"}).then(r => r.json()),
                fetch("velas.json?v=" + Date.now(), {cache: "no-store"}).then(r => r.ok ? r.json() : null).catch(() => null)])
-    .then(([d, v]) => { D = d; cargarSistema(); if (v && v.velas) { VELAS = v.velas; VELAS_ACT = v.actualizado; } simMsg = ""; pintar(); alert("Listo: datos actualizados."); })
+    .then(([d, v]) => { D = d; unirRobotIA(); cargarSistema(); if (v && v.velas) { VELAS = v.velas; VELAS_ACT = v.actualizado; } simMsg = ""; pintar(); alert("Listo: datos actualizados."); })
     .catch(() => { alert("No se pudo actualizar. Revisa tu conexión a internet."); pintar(); });
 }
 function borrarTodo() {
@@ -1217,7 +1241,7 @@ let S = null;
 const REPO = "https://github.com/Matoshi9619/Tu-Trading-Algor-tmico";
 function cargarSistema() {
   return fetch("sistema.json?v=" + Date.now(), {cache: "no-store"}).then(r => r.ok ? r.json() : null)
-    .then(x => { S = x; if (D && (location.hash === "#sistema" || location.hash === "" || location.hash === "#")) pintar(); }).catch(() => {});
+    .then(x => { S = x; unirRobotIA(); const ocupado = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName); if (D && !ocupado) pintar(); }).catch(() => {});
 }
 cargarSistema();
 /* ---------- interruptor del sistema (escribe sistema/config.json en GitHub) ---------- */
@@ -1424,7 +1448,7 @@ window.addEventListener("resize", () => { clearTimeout(tRes); tRes = setTimeout(
 
 fetch("data.json?v=" + Date.now(), {cache: "no-store"})
   .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
-  .then(d => { D = d; pintar(); })
+  .then(d => { D = d; unirRobotIA(); pintar(); })
   .catch(() => { $app.innerHTML = '<div class="cargando"><b>No se pudieron cargar los datos.</b><br>Revisa la conexión a internet y vuelve a abrir la app.</div>'; });
 
 if ("serviceWorker" in navigator) {
