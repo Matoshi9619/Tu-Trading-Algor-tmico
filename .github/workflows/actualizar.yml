@@ -4,6 +4,10 @@ on:
   schedule:
     # Lunes a viernes 22:30 UTC = 5:30 p.m. en Lima (después del cierre de Nueva York)
     - cron: "30 22 * * 1-5"
+    # Respaldos: GitHub a veces se salta una ejecución programada. Si la primera ya
+    # procesó el día, estas no repiten operaciones (el robot reconoce la fecha).
+    - cron: "15 1 * * 2-6"    # 8:15 p.m. en Lima
+    - cron: "45 4 * * 2-6"    # 11:45 p.m. en Lima
   workflow_dispatch: {}   # botón "Run workflow" para actualizar a mano
 
 permissions:
