@@ -164,6 +164,15 @@ footer{margin-top:30px;color:var(--suave);font-size:14px;text-align:center}
 .interruptor[aria-checked=true]{background:var(--verde-btn);border-color:var(--verde-btn)}
 .interruptor[aria-checked=true]:after{left:31px}
 /* mi sistema */
+.int-grande{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.int-grande b{font-size:23px;display:block}
+.interruptor.xl{flex:0 0 88px;height:48px}
+.interruptor.xl:after{width:40px;height:40px;top:3px;left:3px;transition:left .25s cubic-bezier(.3,1.4,.5,1)}
+.interruptor.xl[aria-checked=true]:after{left:43px}
+.interruptor.xl:disabled{opacity:.5}
+.llave input{width:100%;font-size:18px;padding:12px;border-radius:12px;border:1px solid var(--borde);background:var(--tarjeta);color:var(--tinta);margin:6px 0 10px}
+.btn-verde{display:block;width:100%;text-align:center;background:var(--verde-btn);color:#fff;border:0;border-radius:14px;padding:14px;font-size:19px;font-weight:700;cursor:pointer;text-decoration:none;min-height:54px}
+.enlace-btn{background:none;border:0;color:var(--enlace);font-size:15px;text-decoration:underline;cursor:pointer;padding:6px 0}
 .estado{display:flex;align-items:center;gap:12px;border-radius:var(--radio);padding:16px 18px;margin:12px 0;font-weight:700;font-size:19px}
 .estado.on{background:var(--verde-f);color:var(--verde)}.estado.off{background:var(--pista);color:var(--suave)}
 .estado .led{width:16px;height:16px;border-radius:50%;flex:0 0 16px;background:currentColor}
@@ -1209,11 +1218,102 @@ function cargarSistema() {
     .then(x => { S = x; if (D && (location.hash === "#sistema" || location.hash === "" || location.hash === "#")) pintar(); }).catch(() => {});
 }
 cargarSistema();
+/* ---------- interruptor del sistema (escribe sistema/config.json en GitHub) ---------- */
+const API_CFG = "https://api.github.com/repos/Matoshi9619/Tu-Trading-Algor-tmico/contents/sistema/config.json";
+const CLAVE_LLAVE = "trading-llave-github";
+const URL_LLAVE = "https://github.com/settings/personal-access-tokens/new?name=Interruptor+Trading+Algoritmico&description=Encender+o+apagar+el+sistema+desde+la+app&target_name=Matoshi9619&expires_in=365&contents=write";
+let CFG = null, panelLlave = false, intMsg = "", intOcupado = false;
+const llave = () => { try { return localStorage.getItem(CLAVE_LLAVE) || ""; } catch (e) { return ""; } };
+const cabeceras = () => Object.assign({"Accept": "application/vnd.github+json"}, llave() ? {"Authorization": "Bearer " + llave()} : {});
+function leerConfig() {
+  return fetch(API_CFG + "?t=" + Date.now(), {headers: cabeceras(), cache: "no-store"}).then(r => r.ok ? r.json() : Promise.reject(r.status))
+    .then(j => { const txt = decodeURIComponent(escape(atob(j.content.replace(/\n/g, "")))); CFG = {datos: JSON.parse(txt), sha: j.sha}; return CFG; });
+}
+leerConfig().then(() => { if (D && location.hash === "#sistema") pintar(); }).catch(() => {});
+function proximaDecision() {
+  const ahora = horaLima(), d = ahora.getDay(), min = ahora.getHours() * 60 + ahora.getMinutes();
+  if (d >= 1 && d <= 5 && min < 13 * 60 + 30) return "hoy a la 1:30 p.m.";
+  const sig = new Date(ahora); do { sig.setDate(sig.getDate() + 1); } while (sig.getDay() === 0 || sig.getDay() === 6);
+  const dif = Math.round((new Date(sig.toDateString()) - new Date(ahora.toDateString())) / 864e5);
+  return dif === 1 ? "mañana a la 1:30 p.m." : "el " + sig.toLocaleDateString("es-PE", {weekday: "long"}) + " a la 1:30 p.m.";
+}
+function activoDeseado() { return CFG ? !!CFG.datos.activo : !!(S && S.activo); }
+function tocarInterruptor() {
+  if (!llave()) { panelLlave = true; intMsg = ""; pintar(); setTimeout(() => { const el = document.getElementById("panelLlave"); if (el) el.scrollIntoView({behavior: "smooth", block: "start"}); }, 50); return; }
+  const nuevo = !activoDeseado();
+  if (!confirm(nuevo ? "¿Encender el sistema?\n\nVolverá a decidir solo cada día de bolsa." : "¿Apagar el sistema?\n\nPasará todo a efectivo y dejará de invertir hasta que lo vuelvas a encender.")) return;
+  intOcupado = true; intMsg = ""; pintar();
+  leerConfig().then(c => {
+    const datos = Object.assign({}, c.datos, {activo: nuevo});
+    const contenido = btoa(unescape(encodeURIComponent(JSON.stringify(datos, null, 2) + "\n")));
+    return fetch(API_CFG, {method: "PUT", headers: Object.assign({"Content-Type": "application/json"}, cabeceras()),
+      body: JSON.stringify({message: (nuevo ? "Encender" : "Apagar") + " el sistema desde la app", content: contenido, sha: c.sha})});
+  }).then(r => {
+    if (r.status === 401) throw "La llave no sirve o ya venció. Quítala y crea una nueva.";
+    if (r.status === 403 || r.status === 404) throw "La llave no tiene permiso. Al crearla, elige el repositorio Tu-Trading-Algor-tmico y «Contents: Read and write».";
+    if (!r.ok) throw "GitHub no respondió bien (" + r.status + "). Intenta de nuevo en un rato.";
+    return r.json();
+  }).then(j => { CFG = {datos: Object.assign({}, CFG.datos, {activo: nuevo}), sha: j.content.sha};
+    intMsg = "ok:" + (nuevo ? "Listo: encendido." : "Listo: apagado.") + " Se aplica en la próxima decisión, " + proximaDecision();
+  }).catch(e => { intMsg = typeof e === "string" ? e : "No se pudo conectar. Revisa tu internet e intenta de nuevo."; })
+    .finally(() => { intOcupado = false; pintar(); });
+}
+function guardarLlave() {
+  const v = (document.getElementById("inLlave").value || "").trim();
+  if (!/^(github_pat_|ghp_)/.test(v)) { intMsg = "Esa no parece una llave de GitHub. Debe empezar con github_pat_"; pintar(); return; }
+  intOcupado = true; pintar();
+  fetch("https://api.github.com/repos/Matoshi9619/Tu-Trading-Algor-tmico", {headers: {"Accept": "application/vnd.github+json", "Authorization": "Bearer " + v}})
+    .then(r => { if (!r.ok) throw r.status;
+      try { localStorage.setItem(CLAVE_LLAVE, v); } catch (e) {}
+      panelLlave = false; intMsg = "ok:Llave guardada en este celular. Ya puedes usar el interruptor."; })
+    .catch(() => { intMsg = "GitHub no aceptó esa llave. Revisa que la copiaste completa."; })
+    .finally(() => { intOcupado = false; pintar(); });
+}
+function quitarLlave() {
+  if (!confirm("¿Quitar la llave de este celular?\n\nEl sistema sigue funcionando; solo que desde aquí ya no podrás encenderlo o apagarlo.")) return;
+  try { localStorage.removeItem(CLAVE_LLAVE); } catch (e) {} intMsg = ""; pintar();
+}
+function bloqueInterruptor() {
+  const on = activoDeseado(), pendiente = CFG && S && !!CFG.datos.activo !== !!S.activo;
+  const msg = intMsg ? `<div class="aviso ${intMsg.startsWith("ok:") ? "" : "oro"}" style="margin:12px 0 0">${esc(intMsg.replace(/^ok:/, ""))}</div>` : "";
+  const panel = panelLlave && !llave() ? `<div class="tarjeta llave" id="panelLlave"><h3>Una sola vez en este celular: crea tu llave</h3>
+    <p class="chica" style="margin-top:0">Para que este botón pueda cambiar el interruptor, GitHub pide una llave. Se hace una vez y dura 1 año.</p>
+    <div class="paso"><span class="n">1</span><span>Toca el botón y entra con tu cuenta de GitHub. El formulario ya viene casi lleno.<br>
+      <a class="btn-verde" style="margin-top:8px" href="${URL_LLAVE}" target="_blank" rel="noopener">Crear mi llave en GitHub</a></span></div>
+    <div class="paso"><span class="n">2</span><span>En <b>Repository access</b> elige <b>Only select repositories</b> y marca <b>Tu-Trading-Algor-tmico</b>.</span></div>
+    <div class="paso"><span class="n">3</span><span>Baja hasta el final y toca <b>Generate token</b>. Copia la llave (empieza con <code>github_pat_</code>).</span></div>
+    <div class="paso"><span class="n">4</span><span>Vuelve aquí, pégala y guárdala:</span></div>
+    <input id="inLlave" type="password" autocomplete="off" placeholder="github_pat_…" aria-label="Llave de GitHub">
+    <button class="btn-verde" onclick="guardarLlave()" ${intOcupado ? "disabled" : ""}>${intOcupado ? "Revisando…" : "Guardar llave"}</button>
+    <p class="chica" style="margin:12px 0 0">🔒 La llave se queda solo en este celular. No la compartas con nadie, tampoco en el chat. Si pierdes el celular, la borras en GitHub y listo.</p>
+    <button class="enlace-btn" onclick="panelLlave=false;intMsg='';pintar()">Ahora no</button></div>` : "";
+  return `<div class="tarjeta" style="border:2px solid ${on ? "var(--verde-btn)" : "var(--borde)"};transition:border-color .3s">
+    <div class="int-grande"><span><b class="${on ? "t-sube" : ""}">${on ? "Encendido" : "Apagado"}</b>
+      <span class="chica">${on ? "Decide solo cada día de bolsa" : "Todo en efectivo, no invierte"}</span></span>
+      <button class="interruptor xl" role="switch" aria-checked="${on}" aria-label="Encender o apagar el sistema" onclick="tocarInterruptor()" ${intOcupado ? "disabled" : ""}></button></div>
+    ${pendiente && !intMsg.startsWith("ok:") ? `<p class="chica" style="margin:12px 0 0">⏳ Cambio guardado. Se aplica en la próxima decisión, ${proximaDecision()}</p>` : ""}
+    ${msg}
+    ${llave() ? `<button class="enlace-btn" style="margin-top:6px" onclick="quitarLlave()">Quitar la llave de este celular</button>` : `<p class="chica" style="margin:10px 0 0">Toca el interruptor para encenderlo o apagarlo.</p>`}
+  </div>${panel}`;
+}
+function bloquePrueba() {
+  const P = S.prueba_reciente; if (!P || !P.curva || P.curva.length < 2) return "";
+  const c = S.capital, g = P.valor / c - 1, gs = P.spy / c - 1, n = P.curva.length;
+  const pctAbs = x => Math.round(Math.abs(x) * 100) + "%";
+  return `<h2>¿Y si lo hubieras tenido desde que empezó tu app?</h2>
+  <div class="tarjeta"><p style="margin-top:0">Repetimos cada día desde el ${fecha(P.desde)} como si fuera en vivo: <b>cada día la IA solo sabía lo que había pasado hasta ese día</b>.</p>
+    <div class="compara" style="margin-bottom:6px">
+      <div><span class="chica">🧠 Mi sistema</span><br><b style="font-size:22px;white-space:nowrap">${usd(P.valor)}</b><br><span class="pill ${clase(g)}">${flecha(g)} ${pct(g)}</span></div>
+      <div><span class="chica">🛋️ Sin hacer nada</span><br><b style="font-size:22px;white-space:nowrap">${usd(P.spy)}</b><br><span class="pill ${clase(gs)}">${flecha(gs)} ${pct(gs)}</span></div></div>
+    ${grafico([{valores: P.curva.map(x => x[2]), color: HEX[0]}, {valores: P.curva.map(x => x[1]), color: "var(--verde-btn)", grueso: true}], {alto: 220, base: c, etiquetasX: [[0, fecha(P.curva[0][0])], [n - 1, fecha(P.curva[n - 1][0])]]})}
+    <div class="leyenda"><span><i style="background:var(--verde-btn)"></i>Mi sistema</span><span><i style="background:${HEX[0]}"></i>Sin hacer nada</span></div>
+    <p class="chica" style="margin:10px 0 0">Estuvo invertido ${pctAbs(P.dias_invertido)} de los días. Peor caída: sistema −${pctAbs(P.caida)}, sin hacer nada −${pctAbs(P.caida_spy)}. Son menos de 3 meses: buena señal, pero todavía puede ser suerte.</p></div>`;
+}
 function tarjetaSistema() {
   if (!S || !S.hoy) return "";
   const h = S.hoy, inv = S.activo && h.pos === 1;
   return `<button class="tarjeta boton-tarjeta" onclick="ir('sistema')" style="border-left:5px solid ${inv ? "var(--verde)" : "var(--suave)"}">
-    <span class="chica">🧠 Mi sistema autónomo · ${S.activo ? "encendido" : "apagado"}</span>
+    <span class="chica">🧠 Mi sistema autónomo · ${activoDeseado() ? "encendido" : "apagado"}</span>
     <span style="display:block;font-size:22px;font-weight:800;margin:4px 0">${!S.activo ? "Apagado: todo en efectivo" : inv ? "Invertido hasta el próximo cierre" : "En efectivo por precaución"}</span>
     <span class="chica" style="display:block;line-height:1.4">${S.activo ? `La IA ve ${Math.round(h.prob * 100)}% de probabilidad de subida · ` : ""}decisión del ${fecha(h.fecha)} · Toca para ver más</span></button>`;
 }
@@ -1236,7 +1336,7 @@ function miSistema() {
   return `${barra()}
   <h1>Mi sistema autónomo</h1>
   <p class="sub">Decide solo cada día de bolsa, antes del cierre · dinero ficticio</p>
-  <div class="estado ${S.activo ? "on" : "off"}"><span class="led"></span><span>${S.activo ? "Encendido: decide solo todos los días" : "Apagado: todo en efectivo, no invierte"}</span></div>
+  ${bloqueInterruptor()}
   ${h ? `<div class="decision ${inv ? "inv" : "efe"}"><span class="chica">Decisión del ${fecha(h.fecha)}</span>
     <span class="que">${!S.activo ? "Apagado" : inv ? "Se queda invertido" : "Sale a efectivo"}</span>
     <span style="display:block">${esc(h.motivo)}</span>
@@ -1254,6 +1354,7 @@ function miSistema() {
       : '<p class="chica" style="margin:0">El gráfico aparece después del segundo día de bolsa.</p>'}
     <p class="chica" style="margin:10px 0 0">Ambos empezaron con ${usd(c)} ficticios el ${curva.length ? fecha(curva[0][0]) : "—"}. Peor caída hasta ahora: sistema ${pctAbs(S.caida || 0)}, sin hacer nada ${pctAbs(S.caida_spy || 0)}.</p></div>
   <div class="aviso oro"><b>Para juzgarlo, espera al menos 6 meses.</b> En días o semanas, ganar o perder es casi pura suerte.</div>
+  ${bloquePrueba()}
   <h2>El examen: cómo le habría ido de ${ex.desde} a ${ex.hasta}</h2>
   <div class="tarjeta"><p style="margin-top:0">Lo pusimos a prueba año por año, aprendiendo solo con los años anteriores (como si no supiera el futuro), con costos incluidos:</p>
     <div class="compara" style="margin-bottom:12px">
@@ -1263,16 +1364,11 @@ function miSistema() {
     <p class="chica" style="margin:10px 0 0">Cuando decide quedarse, el día siguiente sube ${pctAbs(ex.acierta)} de las veces (sin hacer nada: ${pctAbs(ex.acierta_spy)}). O sea: <b>no adivina mejor</b>, solo se cuida mejor. Nadie puede prometer ganar «casi siempre».</p></div>
   <h2>Últimas decisiones</h2>
   <div class="tarjeta"><ul class="lista">${dec}</ul></div>
-  <h2>¿Cómo lo enciendo o lo apago?</h2>
-  <div class="tarjeta">
-    <div class="paso"><span class="n">1</span><span>Abre el interruptor en GitHub (con tu cuenta iniciada):<br><a href="${REPO}/edit/main/sistema/config.json" target="_blank" rel="noopener"><b>Abrir el interruptor ›</b></a></span></div>
-    <div class="paso"><span class="n">2</span><span>Cambia <code>"activo": true</code> por <code>"activo": false</code> para apagarlo (o al revés para encenderlo).</span></div>
-    <div class="paso"><span class="n">3</span><span>Toca el botón verde <b>Commit changes</b>. Desde la próxima decisión, el sistema obedece.</span></div>
-    <p class="chica" style="margin:6px 0 0">Apagado, vende todo y se queda en efectivo. No vuelve a invertir hasta que lo enciendas.</p></div>
   <details class="tarjeta"><summary><b>¿Cómo funciona por dentro?</b></summary>
     <p>Cada día de bolsa, a la <b>1:30 p.m. de Lima</b> (con un respaldo a las 2:15 p.m.), una computadora de GitHub descarga los precios de hoy y le pregunta a la IA: <i>¿subirá SPY de este cierre al próximo?</i></p>
     <p>La IA es un «bosque aleatorio»: cientos de árboles de decisión que miran 30 datos (cómo se movió la bolsa en los últimos días, si está sobre su promedio, el miedo del mercado o VIX, bonos, oro…) y votan. Aprendió con todos los días desde 2004.</p>
     <p>Si la probabilidad pasa de ${Math.round(S.umbral * 100)}%, se queda invertido; si no, sale a efectivo. Después del cierre se anota el resultado con el precio real.</p>
+    <p>El interruptor guarda tu decisión en GitHub. Apagado, en la siguiente decisión vende todo y se queda en efectivo hasta que lo vuelvas a encender.</p>
     <p class="chica" style="margin:0">${S.alpaca ? "✅ También envía la orden a la cuenta de práctica de Alpaca (dinero ficticio)." : "Por ahora solo lleva su propia cuenta ficticia. Se puede conectar a una cuenta de práctica de Alpaca más adelante."}</p></details>
   <p class="chica" style="text-align:center">Actualizado: ${S.actualizado ? new Date(S.actualizado).toLocaleString("es-PE", {timeZone: "America/Lima", day: "numeric", month: "short", hour: "numeric", minute: "2-digit"}) : "—"}</p>
   ${pie()}`;

@@ -207,6 +207,13 @@ def main():
         raw = raw.loc[:args.hoy]
 
     aviso = ""
+    ultimo_dia = raw.index[-1].strftime("%Y-%m-%d")
+    hoy_ny = args.hoy or datetime.now(NY).strftime("%Y-%m-%d")
+    if not args.valorar and ultimo_dia != hoy_ny and estado["decisiones"]:
+        # Hoy la bolsa no abrió (feriado) o aún no hay precio de hoy: no se cambia la decisión anterior,
+        # porque sería decidir con información que no existía al cierre de ese día.
+        print(f"Hoy ({hoy_ny}) no hay precio de bolsa; se mantiene la decisión del {ultimo_dia}.")
+        args.valorar = True
     if not args.valorar:
         prob, fecha = probabilidad_hoy(raw)
         precio = float(raw[("SPY", "Close")].iloc[-1])
@@ -241,6 +248,7 @@ def main():
         "hoy": dict(estado["decisiones"][ult], fecha=ult) if ult else None,
         "decisiones": [dict(v, fecha=k) for k, v in sorted(estado["decisiones"].items())][-40:][::-1],
         **res,
+        "prueba_reciente": cargar(os.path.join(RAIZ, "sistema", "prueba_reciente.json"), None),
         "examen": {"desde": "2012", "hasta": "2026", "anual": 0.101, "caida": -0.24,
                    "anual_spy": 0.125, "caida_spy": -0.34, "acierta": 0.544,
                    "acierta_spy": 0.547, "dias_invertido": 0.65},
