@@ -6,7 +6,12 @@ on:
     # 18:30 UTC = 1:30 p.m. Lima · 19:15 UTC = 2:15 p.m. Lima (respaldo)
     - cron: "30 18 * * 1-5"
     - cron: "15 19 * * 1-5"
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      prueba_telegram:
+        description: "Enviar un mensaje de prueba a Telegram"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -36,13 +41,14 @@ jobs:
         env:
           ALPACA_KEY: ${{ secrets.ALPACA_KEY }}
           ALPACA_SECRET: ${{ secrets.ALPACA_SECRET }}
-        run: python motor/sistema.py
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+        run: python motor/sistema.py ${{ inputs.prueba_telegram && '--telegram-prueba' || '' }}
 
       - name: Guardar
         run: |
           git config user.name "robot-inversion"
           git config user.email "robot-inversion@users.noreply.github.com"
-          git add sistema/decisiones.json docs/sistema.json
+          git add sistema/ docs/sistema.json
           git diff --cached --quiet && exit 0
           git commit -m "Sistema: decisión $(date -u +%Y-%m-%dT%H:%MZ)"
           for i in 1 2 3 4 5; do

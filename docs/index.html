@@ -164,6 +164,7 @@ footer{margin-top:30px;color:var(--suave);font-size:14px;text-align:center}
 .interruptor[aria-checked=true]{background:var(--verde-btn);border-color:var(--verde-btn)}
 .interruptor[aria-checked=true]:after{left:31px}
 /* mi sistema */
+.tarjeta a:not(.btn-verde){color:var(--enlace)}
 .int-grande{display:flex;align-items:center;justify-content:space-between;gap:14px}
 .int-grande b{font-size:23px;display:block}
 .interruptor.xl{flex:0 0 88px;height:48px}
@@ -378,6 +379,7 @@ function inicio() {
   ${D.demo ? '<div class="aviso oro"><b>Datos de prueba.</b> Estos números son inventados.</div>' : ""}
   ${juego}
   ${tarjetaSistema()}
+  ${avisoFalta()}
   ${avisos.map(([ic, t, x]) => `<div class="aviso oro"><b>${ic} ${esc(t)}</b><br>${esc(x)}</div>`).join("")}
   <h2>Hoy en 3 números</h2>
   <div class="tres">
@@ -1309,6 +1311,30 @@ function bloquePrueba() {
     <div class="leyenda"><span><i style="background:var(--verde-btn)"></i>Mi sistema</span><span><i style="background:${HEX[0]}"></i>Sin hacer nada</span></div>
     <p class="chica" style="margin:10px 0 0">Estuvo invertido ${pctAbs(P.dias_invertido)} de los días. Peor caída: sistema −${pctAbs(P.caida)}, sin hacer nada −${pctAbs(P.caida_spy)}. Son menos de 3 meses: buena señal, pero todavía puede ser suerte.</p></div>`;
 }
+function faltaDecision() {
+  if (!S || !S.activo) return null;
+  if (S.falta_decision) return S.falta_decision;
+  // durante el día: ya hay precios de hoy, ya pasó la hora de decidir y no hay decisión de hoy
+  if (!D || !enCursoHoy()) return null;
+  const hoy = ultimo("SPY").cuando.slice(0, 10), h = horaLima(), min = h.getHours() * 60 + h.getMinutes();
+  return min >= 14 * 60 + 45 && (!S.hoy || S.hoy.fecha < hoy) ? hoy : null;
+}
+function avisoFalta() {
+  const f = faltaDecision(); if (!f) return "";
+  return `<div class="aviso" style="background:var(--rojo-f);border-color:var(--rojo)"><b style="color:var(--rojo)">🔴 Hoy (${fecha(f)}) el sistema no decidió</b><br>
+    GitHub no lo ejecutó a tiempo. Se mantiene la decisión anterior y mañana vuelve a intentarlo solo; no tienes que hacer nada.</div>`;
+}
+function bloqueTelegram() {
+  if (S.telegram) return `<div class="tarjeta" style="display:flex;gap:12px;align-items:center"><span style="font-size:28px">📲</span><span><b>Avisos por Telegram: activados</b><br><span class="chica">Cada día de bolsa a la 1:30 p.m. te llega la decisión. Escríbele /salir al bot para dejar de recibirlos.</span></span></div>`;
+  return `<details class="tarjeta"><summary><b>📲 Recibe la decisión cada día en Telegram</b></summary>
+    <p class="chica">Se hace una sola vez, en unos 5 minutos.</p>
+    <div class="paso"><span class="n">1</span><span>Abre <a href="https://t.me/BotFather" target="_blank" rel="noopener"><b>BotFather</b></a> en Telegram, toca <b>Iniciar</b> y escribe <code>/newbot</code>.</span></div>
+    <div class="paso"><span class="n">2</span><span>Te pide un nombre (por ejemplo <i>Mi sistema Ricardo</i>) y luego un usuario que termine en <code>bot</code> (por ejemplo <i>misistema_ricardo_bot</i>).</span></div>
+    <div class="paso"><span class="n">3</span><span>BotFather te da un <b>token</b> (números, dos puntos y letras). Cópialo. <b>No lo pegues en el chat de Claude.</b></span></div>
+    <div class="paso"><span class="n">4</span><span>Guárdalo en GitHub: <a href="${REPO}/settings/secrets/actions/new" target="_blank" rel="noopener"><b>Abrir secretos ›</b></a><br>En <b>Name</b> escribe <code>TELEGRAM_TOKEN</code>, en <b>Secret</b> pega el token y toca <b>Add secret</b>.</span></div>
+    <div class="paso"><span class="n">5</span><span>Busca tu bot nuevo en Telegram y toca <b>Iniciar</b>. Te llegará «✅ ¡Conectado!» en la próxima ejecución del sistema.</span></div>
+    <p class="chica" style="margin:6px 0 0">Tus papás también pueden recibirlo: solo tienen que buscar el bot y tocar Iniciar (hasta 5 personas).</p></details>`;
+}
 function tarjetaSistema() {
   if (!S || !S.hoy) return "";
   const h = S.hoy, inv = S.activo && h.pos === 1;
@@ -1337,6 +1363,7 @@ function miSistema() {
   <h1>Mi sistema autónomo</h1>
   <p class="sub">Decide solo cada día de bolsa, antes del cierre · dinero ficticio</p>
   ${bloqueInterruptor()}
+  ${avisoFalta()}
   ${h ? `<div class="decision ${inv ? "inv" : "efe"}"><span class="chica">Decisión del ${fecha(h.fecha)}</span>
     <span class="que">${!S.activo ? "Apagado" : inv ? "Se queda invertido" : "Sale a efectivo"}</span>
     <span style="display:block">${esc(h.motivo)}</span>
@@ -1360,8 +1387,10 @@ function miSistema() {
     <div class="compara" style="margin-bottom:12px">
       <div><span class="chica">🧠 Mi sistema</span><br><b style="font-size:20px">${pct(ex.anual)} al año</b><br><span class="chica">peor caída −${pctAbs(ex.caida)}</span></div>
       <div><span class="chica">🛋️ Sin hacer nada</span><br><b style="font-size:20px">${pct(ex.anual_spy)} al año</b><br><span class="chica">peor caída −${pctAbs(ex.caida_spy)}</span></div></div>
-    <p style="margin:0"><b>En palabras simples:</b> gana unos 2 a 3 puntos menos al año, pero en los peores sustos (como el COVID en 2020 o la caída de 2022) pierde bastante menos. Está invertido ${pctAbs(ex.dias_invertido)} de los días.</p>
-    <p class="chica" style="margin:10px 0 0">Cuando decide quedarse, el día siguiente sube ${pctAbs(ex.acierta)} de las veces (sin hacer nada: ${pctAbs(ex.acierta_spy)}). O sea: <b>no adivina mejor</b>, solo se cuida mejor. Nadie puede prometer ganar «casi siempre».</p></div>
+    <p style="margin:0"><b>En palabras simples:</b> gana unos 3 puntos menos al año, y a cambio los sustos son algo más pequeños: su peor caída fue −${pctAbs(ex.caida)} (contra −${pctAbs(ex.caida_spy)}) y su peor año ${pct(ex.peor_anio || 0, 0)} (contra ${pct(ex.peor_anio_spy || 0, 0)}, en 2022). Está invertido ${pctAbs(ex.dias_invertido)} de los días.</p>
+    <p class="chica" style="margin:10px 0 0">Cuando decide quedarse, el día siguiente sube ${pctAbs(ex.acierta)} de las veces, lo mismo que sin hacer nada (${pctAbs(ex.acierta_spy)}). O sea: <b>no adivina mejor</b>, solo se sale en algunos días de más riesgo. Nadie puede prometer ganar «casi siempre».</p>
+    <p class="chica" style="margin:8px 0 0">También probamos guardar el dinero en bonos cortos los días que sale, en vez de efectivo: rindió menos, así que se queda en efectivo.</p></div>
+  ${bloqueTelegram()}
   <h2>Últimas decisiones</h2>
   <div class="tarjeta"><ul class="lista">${dec}</ul></div>
   <details class="tarjeta"><summary><b>¿Cómo funciona por dentro?</b></summary>

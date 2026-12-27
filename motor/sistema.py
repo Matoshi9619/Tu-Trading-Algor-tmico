@@ -8,7 +8,7 @@ Cómo decide: un "bosque aleatorio" (modelo de inteligencia artificial) entrenad
 todos los días desde 2004 estima la probabilidad de que SPY suba mañana. Si la
 probabilidad supera el umbral (sistema/config.json, 0.53 por defecto) se queda
 invertido; si no, sale a efectivo. En el examen de 2012 a 2026 esto redujo la peor
-caída de −34% a cerca de −24%, a cambio de ganar unos 2–3 puntos menos al año.
+caída de −34% a −28%, a cambio de ganar unos 3 puntos menos al año.
 
 Interruptor: sistema/config.json → "activo": false. Apagado, el sistema pasa a
 efectivo y no vuelve a invertir hasta que lo enciendas.
@@ -192,10 +192,89 @@ def alpaca(pos_deseada: int, precio: float) -> str:
     return f"Alpaca: orden enviada para el cierre: {'comprar' if orden['side'] == 'buy' else 'vender'} {orden['qty']} acciones de SPY."
 
 
+# ------------------------------------------------------------------ Telegram (avisos al celular)
+TELEGRAM = os.path.join(RAIZ, "sistema", "telegram.json")
+MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
+def fecha_txt(iso):
+    a, m, d = iso.split("-"); return f"{int(d)} {MESES[int(m) - 1]}"
+def usd(x): return "US$ " + f"{x:,.0f}"
+def pct(x): return f"{x * 100:+.1f}%".replace("-", "−")
+
+
+def tg_api(metodo, **datos):
+    import requests
+    token = os.environ.get("TELEGRAM_TOKEN")
+    if not token:
+        return None
+    try:
+        r = requests.post(f"https://api.telegram.org/bot{token}/{metodo}", json=datos, timeout=20)
+        return r.json()
+    except Exception as e:
+        print("Telegram no respondió:", e)
+        return None
+
+
+def tg_registrar() -> list:
+    """Anota a quien le escribió /start al bot (hasta 5 celulares) y quita a quien escribió /salir."""
+    reg = cargar(TELEGRAM, {"chats": [], "ultimo_update": 0})
+    r = tg_api("getUpdates", offset=reg.get("ultimo_update", 0) + 1, timeout=0)
+    if not r or not r.get("ok"):
+        return reg["chats"]
+    cambio = False
+    for u in r["result"]:
+        reg["ultimo_update"] = max(reg.get("ultimo_update", 0), u["update_id"]); cambio = True
+        m = u.get("message") or {}
+        chat, txt = (m.get("chat") or {}).get("id"), (m.get("text") or "").strip().lower()
+        if not chat:
+            continue
+        if txt.startswith("/salir"):
+            if chat in reg["chats"]:
+                reg["chats"].remove(chat)
+            tg_api("sendMessage", chat_id=chat, text="Listo, ya no te enviaré avisos. Escribe /start si quieres volver.")
+        elif txt.startswith("/start") and chat not in reg["chats"]:
+            if len(reg["chats"]) >= 5:
+                tg_api("sendMessage", chat_id=chat, text="Este bot ya tiene el máximo de 5 personas.")
+                continue
+            reg["chats"].append(chat)
+            tg_api("sendMessage", chat_id=chat, text="✅ ¡Conectado! Desde ahora te aviso cada día de bolsa, a la 1:30 p.m., qué decidió Mi sistema autónomo.\n\nEscribe /salir para dejar de recibir avisos.")
+    if cambio:
+        with open(TELEGRAM, "w", encoding="utf-8") as f:
+            json.dump(reg, f, indent=1)
+    return reg["chats"]
+
+
+def tg_enviar(texto: str) -> int:
+    enviados = 0
+    for chat in tg_registrar():
+        r = tg_api("sendMessage", chat_id=chat, text=texto, disable_web_page_preview=True)
+        enviados += bool(r and r.get("ok"))
+    return enviados
+
+
+def tg_texto_decision(fecha, d, res, cfg) -> str:
+    cab = f"🧠 Mi sistema · {fecha_txt(fecha)}"
+    if not cfg.get("activo", True):
+        cuerpo = "⏸️ Apagado: todo en efectivo, no invierte."
+    elif d["pos"]:
+        cuerpo = f"🟢 Se queda invertido hasta el próximo cierre.\nLa IA ve {d['prob']:.0%} de probabilidad de que suba."
+    else:
+        cuerpo = f"⚪ Sale a efectivo por precaución.\nLa IA ve solo {d['prob']:.0%} de probabilidad de que suba."
+    c = cfg.get("capital_ficticio", 10000)
+    cuenta = f"Cuenta ficticia: {usd(res['valor'])} ({pct(res['valor'] / c - 1)})\nSin hacer nada: {usd(res['spy'])} ({pct(res['spy'] / c - 1)})"
+    return f"{cab}\n\n{cuerpo}\n\n{cuenta}\n\nVer más: https://matoshi9619.github.io/Tu-Trading-Algor-tmico/#sistema"
+
+
+def guardar_estado(estado):
+    os.makedirs(os.path.dirname(ESTADO), exist_ok=True)
+    with open(ESTADO, "w", encoding="utf-8") as f:
+        json.dump(estado, f, ensure_ascii=False, indent=1)
+
+
 # ------------------------------------------------------------------ principal
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--valorar", action="store_true", help="solo recalcular resultados con los cierres")
+    ap.add_argument("--telegram-prueba", action="store_true", help="enviar un mensaje de prueba a Telegram")
     ap.add_argument("--precios", help="(pruebas) archivo .pkl con precios en lugar de descargar")
     ap.add_argument("--hoy", help="(pruebas) simular que hoy es esta fecha YYYY-MM-DD")
     args = ap.parse_args()
@@ -206,7 +285,7 @@ def main():
     if args.hoy:
         raw = raw.loc[:args.hoy]
 
-    aviso = ""
+    aviso, nueva = "", None
     ultimo_dia = raw.index[-1].strftime("%Y-%m-%d")
     hoy_ny = args.hoy or datetime.now(NY).strftime("%Y-%m-%d")
     if not args.valorar and ultimo_dia != hoy_ny and estado["decisiones"]:
@@ -226,32 +305,58 @@ def main():
         ya = estado["decisiones"].get(fecha)
         if ya and ya["pos"] == pos:
             aviso = "Ya había una decisión para hoy; se mantiene."
+        else:
+            nueva = fecha          # decisión nueva o distinta: merece aviso
         estado["decisiones"][fecha] = {"pos": pos, "prob": round(prob, 4), "precio": round(precio, 2),
                                        "hora": datetime.now(timezone.utc).strftime("%H:%M UTC"), "motivo": motivo}
         if cfg.get("ejecutar_en_alpaca") and not args.hoy:
             aviso = alpaca(pos, precio)
         estado["registro"] = (estado.get("registro", []) + [f"{fecha} {datetime.now(timezone.utc):%H:%M}Z pos={pos} p={prob:.3f} {aviso}"])[-200:]
-        os.makedirs(os.path.dirname(ESTADO), exist_ok=True)
-        with open(ESTADO, "w", encoding="utf-8") as f:
-            json.dump(estado, f, ensure_ascii=False, indent=1)
+        guardar_estado(estado)
         print(f"{fecha}: pos={pos} prob={prob:.3f} · {motivo} {aviso}")
 
     cierres = dia_cerrado(raw)
     res = valorar(estado, cierres, cfg.get("capital_ficticio", 10000))
     ult = max(estado["decisiones"]) if estado["decisiones"] else None
+
+    # Alarma: hoy hubo bolsa (ya hay precio de cierre de hoy) pero el sistema no decidió.
+    falta = None
+    cerrado_hoy = cierres.index[-1].strftime("%Y-%m-%d") == hoy_ny
+    if args.valorar and cerrado_hoy and cfg.get("activo", True) and estado["decisiones"] and hoy_ny not in estado["decisiones"]:
+        falta = hoy_ny
+        if estado.get("alarma") != hoy_ny and not args.hoy:
+            n = tg_enviar(f"🔴 Alarma · {fecha_txt(hoy_ny)}\n\nHoy el sistema NO decidió (GitHub no lo ejecutó a tiempo).\n"
+                          f"Se mantuvo la decisión anterior ({'invertido' if estado['decisiones'][ult]['pos'] else 'en efectivo'}). "
+                          "Mañana vuelve a intentarlo solo; no tienes que hacer nada.")
+            estado["alarma"] = hoy_ny; guardar_estado(estado)
+            print(f"ALARMA: hoy no hubo decisión (aviso enviado a {n} celular(es)).")
+
+    if nueva and not args.hoy:
+        n = tg_enviar(tg_texto_decision(nueva, estado["decisiones"][nueva], res, cfg))
+        print(f"Aviso de Telegram enviado a {n} celular(es)." if os.environ.get("TELEGRAM_TOKEN") else "Telegram sin configurar (falta TELEGRAM_TOKEN).")
+    if args.telegram_prueba:
+        if not os.environ.get("TELEGRAM_TOKEN"):
+            print("Falta el secreto TELEGRAM_TOKEN en GitHub.")
+        else:
+            n = tg_enviar("🔔 Prueba: los avisos de Mi sistema funcionan.\n\n" + (tg_texto_decision(ult, estado["decisiones"][ult], res, cfg) if ult else ""))
+            print(f"Mensaje de prueba enviado a {n} celular(es)." if n else "No hay nadie conectado: abre tu bot en Telegram y toca Iniciar (/start).")
+
     salida = {
         "actualizado": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%MZ"),
         "activo": bool(cfg.get("activo", True)),
         "umbral": cfg.get("umbral", 0.53),
         "alpaca": bool(cfg.get("ejecutar_en_alpaca")),
+        "telegram": bool(cargar(TELEGRAM, {"chats": []})["chats"]),
         "capital": cfg.get("capital_ficticio", 10000),
         "hoy": dict(estado["decisiones"][ult], fecha=ult) if ult else None,
+        "falta_decision": falta,
         "decisiones": [dict(v, fecha=k) for k, v in sorted(estado["decisiones"].items())][-40:][::-1],
         **res,
         "prueba_reciente": cargar(os.path.join(RAIZ, "sistema", "prueba_reciente.json"), None),
-        "examen": {"desde": "2012", "hasta": "2026", "anual": 0.101, "caida": -0.24,
-                   "anual_spy": 0.125, "caida_spy": -0.34, "acierta": 0.544,
-                   "acierta_spy": 0.547, "dias_invertido": 0.65},
+        # Examen 2012–2026 con el mismo cerebro que usa el sistema (promedio de 3 bosques, umbral 53%)
+        "examen": {"desde": "2012", "hasta": "2026", "anual": 0.094, "caida": -0.28,
+                   "anual_spy": 0.125, "caida_spy": -0.34, "acierta": 0.547,
+                   "acierta_spy": 0.547, "dias_invertido": 0.66, "peor_anio": -0.17, "peor_anio_spy": -0.20},
     }
     os.makedirs(os.path.dirname(SALIDA), exist_ok=True)
     with open(SALIDA, "w", encoding="utf-8") as f:
