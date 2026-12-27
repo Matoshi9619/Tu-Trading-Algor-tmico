@@ -163,6 +163,29 @@ footer{margin-top:30px;color:var(--suave);font-size:14px;text-align:center}
 .interruptor:after{content:"";position:absolute;top:3px;left:3px;width:28px;height:28px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:left .15s}
 .interruptor[aria-checked=true]{background:var(--verde-btn);border-color:var(--verde-btn)}
 .interruptor[aria-checked=true]:after{left:31px}
+/* mi sistema */
+.estado{display:flex;align-items:center;gap:12px;border-radius:var(--radio);padding:16px 18px;margin:12px 0;font-weight:700;font-size:19px}
+.estado.on{background:var(--verde-f);color:var(--verde)}.estado.off{background:var(--pista);color:var(--suave)}
+.estado .led{width:16px;height:16px;border-radius:50%;flex:0 0 16px;background:currentColor}
+.estado.on .led{animation:latido 2s ease-in-out infinite}
+@keyframes latido{0%,100%{box-shadow:0 0 0 0 rgba(21,127,61,.45)}50%{box-shadow:0 0 0 9px rgba(21,127,61,0)}}
+.decision{border-radius:var(--radio);padding:22px 20px;margin:12px 0;color:#fff;animation:entra .45s cubic-bezier(.2,.8,.2,1) both}
+.decision.inv{background:linear-gradient(135deg,#0F5E2E 0%,#157F3D 100%)}
+.decision.efe{background:linear-gradient(135deg,#3B4656 0%,#5D6878 100%)}
+.decision .que{font-size:30px;font-weight:800;line-height:1.15;letter-spacing:-.5px;display:block;margin:4px 0 8px}
+.decision .chica{color:rgba(255,255,255,.85)}
+@keyframes entra{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.medidor{position:relative;height:18px;border-radius:999px;background:var(--pista);margin:30px 0 8px;overflow:visible}
+.medidor .lleno{position:absolute;left:0;top:0;bottom:0;border-radius:999px;transform-origin:left;animation:llena .9s cubic-bezier(.2,.8,.2,1) both}
+@keyframes llena{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.medidor .umbral{position:absolute;top:-8px;bottom:-8px;width:3px;background:var(--tinta);border-radius:2px}
+.medidor .umbral span{position:absolute;bottom:100%;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:13px;font-weight:700;color:var(--tinta);margin-bottom:2px}
+.escala{display:flex;justify-content:space-between;font-size:13px;color:var(--suave)}
+.compara{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.compara .tarjeta{margin:0}
+.paso{display:flex;gap:12px;margin:12px 0}
+.paso .n{flex:0 0 32px;height:32px;border-radius:50%;background:var(--azul);color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center}
+@media(prefers-reduced-motion:reduce){.decision,.medidor .lleno,.estado.on .led{animation:none}}
 </style>
 </head>
 <body>
@@ -345,6 +368,7 @@ function inicio() {
       <span style="font-weight:400;color:#C9D5E6"> · abre de lunes a viernes ${horarioLima()}</span></p></div>
   ${D.demo ? '<div class="aviso oro"><b>Datos de prueba.</b> Estos números son inventados.</div>' : ""}
   ${juego}
+  ${tarjetaSistema()}
   ${avisos.map(([ic, t, x]) => `<div class="aviso oro"><b>${ic} ${esc(t)}</b><br>${esc(x)}</div>`).join("")}
   <h2>Hoy en 3 números</h2>
   <div class="tres">
@@ -364,6 +388,7 @@ function inicio() {
     <p class="chica" style="margin:8px 0 0">Cada día aparece un consejo nuevo.</p></div>
   <h2>Más para explorar</h2>
   <div class="botones">
+    ${btn("sistema", icono("robots"), "Mi sistema autónomo", "La IA decide sola cada día si invertir o no")}
     ${btn("historia", icono("historia"), "Historia de 20 años", "Cómo les fue a los robots, incluso en las crisis")}
     ${btn("calculadora", icono("calculadora"), "¿Y si hubiera invertido?", "Elige monto y fecha, mira el resultado")}
     ${btn("ayuda", icono("ayuda"), "¿Qué es todo esto?", "Explicaciones en palabras sencillas")}
@@ -1138,7 +1163,7 @@ function recargarDatos() {
   const b = document.getElementById("btnRecargar"); if (b) { b.disabled = true; b.textContent = "Actualizando…"; }
   Promise.all([fetch("data.json?v=" + Date.now(), {cache: "no-store"}).then(r => r.json()),
                fetch("velas.json?v=" + Date.now(), {cache: "no-store"}).then(r => r.ok ? r.json() : null).catch(() => null)])
-    .then(([d, v]) => { D = d; if (v && v.velas) { VELAS = v.velas; VELAS_ACT = v.actualizado; } simMsg = ""; pintar(); alert("Listo: datos actualizados."); })
+    .then(([d, v]) => { D = d; cargarSistema(); if (v && v.velas) { VELAS = v.velas; VELAS_ACT = v.actualizado; } simMsg = ""; pintar(); alert("Listo: datos actualizados."); })
     .catch(() => { alert("No se pudo actualizar. Revisa tu conexión a internet."); pintar(); });
 }
 function borrarTodo() {
@@ -1176,6 +1201,82 @@ function ajustes() {
   <p class="chica" style="text-align:center;margin-top:20px">Trading Algorítmico · versión 1.0</p>
   ${pie()}`;
 }
+/* ---------- mi sistema autónomo (motor/sistema.py) ---------- */
+let S = null;
+const REPO = "https://github.com/Matoshi9619/Tu-Trading-Algor-tmico";
+function cargarSistema() {
+  return fetch("sistema.json?v=" + Date.now(), {cache: "no-store"}).then(r => r.ok ? r.json() : null)
+    .then(x => { S = x; if (D && (location.hash === "#sistema" || location.hash === "" || location.hash === "#")) pintar(); }).catch(() => {});
+}
+cargarSistema();
+function tarjetaSistema() {
+  if (!S || !S.hoy) return "";
+  const h = S.hoy, inv = S.activo && h.pos === 1;
+  return `<button class="tarjeta boton-tarjeta" onclick="ir('sistema')" style="border-left:5px solid ${inv ? "var(--verde)" : "var(--suave)"}">
+    <span class="chica">🧠 Mi sistema autónomo · ${S.activo ? "encendido" : "apagado"}</span>
+    <span style="display:block;font-size:22px;font-weight:800;margin:4px 0">${!S.activo ? "Apagado: todo en efectivo" : inv ? "Invertido hasta el próximo cierre" : "En efectivo por precaución"}</span>
+    <span class="chica" style="display:block;line-height:1.4">${S.activo ? `La IA ve ${Math.round(h.prob * 100)}% de probabilidad de subida · ` : ""}decisión del ${fecha(h.fecha)} · Toca para ver más</span></button>`;
+}
+function medidor(p, umbral) {
+  const lo = 0.35, hi = 0.65, pos = v => Math.max(0, Math.min(1, (v - lo) / (hi - lo))) * 100;
+  return `<div class="medidor" role="img" aria-label="Probabilidad de subida ${Math.round(p * 100)}%; el sistema invierte desde ${Math.round(umbral * 100)}%">
+    <div class="lleno" style="width:${pos(p)}%;background:${p > umbral ? "var(--verde-btn)" : "var(--suave)"}"></div>
+    <div class="umbral" style="left:calc(${pos(umbral)}% - 1px)"><span>invierte desde ${Math.round(umbral * 100)}%</span></div></div>
+    <div class="escala"><span>${Math.round(lo * 100)}% · baja</span><span>50% · moneda al aire</span><span>${Math.round(hi * 100)}% · sube</span></div>`;
+}
+function miSistema() {
+  if (!S) return `${barra()}<h1>Mi sistema autónomo</h1><div class="aviso oro"><b>Todavía no hay datos del sistema.</b><br>La primera decisión aparece el próximo día de bolsa, a la 1:30 p.m. de Lima.</div>${pie()}`;
+  const h = S.hoy, ex = S.examen, inv = S.activo && h && h.pos === 1, c = S.capital;
+  const curva = S.curva || [], n = curva.length;
+  const g = S.valor / c - 1, gs = S.spy / c - 1;
+  const dec = (S.decisiones || []).slice(0, 15).map(d => `<li><span class="chica">${fecha(d.fecha)}</span><br>
+    <b class="${d.pos ? "t-sube" : ""}">${d.pos ? "🟢 Se quedó invertido" : "⚪ Salió a efectivo"}</b> · probabilidad ${Math.round(d.prob * 100)}%</li>`).join("") || "<li>Todavía no hay decisiones.</li>";
+  const etiq = n >= 2 ? [[0, fecha(curva[0][0])], [n - 1, fecha(curva[n - 1][0])]] : null;
+  const pctAbs = x => Math.round(Math.abs(x) * 100) + "%";
+  return `${barra()}
+  <h1>Mi sistema autónomo</h1>
+  <p class="sub">Decide solo cada día de bolsa, antes del cierre · dinero ficticio</p>
+  <div class="estado ${S.activo ? "on" : "off"}"><span class="led"></span><span>${S.activo ? "Encendido: decide solo todos los días" : "Apagado: todo en efectivo, no invierte"}</span></div>
+  ${h ? `<div class="decision ${inv ? "inv" : "efe"}"><span class="chica">Decisión del ${fecha(h.fecha)}</span>
+    <span class="que">${!S.activo ? "Apagado" : inv ? "Se queda invertido" : "Sale a efectivo"}</span>
+    <span style="display:block">${esc(h.motivo)}</span>
+    <span class="chica" style="display:block;margin-top:8px">${inv ? "Tiene el dinero en acciones de EE. UU. (SPY) hasta el cierre del próximo día de bolsa." : "Guarda el dinero sin invertir hasta la próxima decisión."}</span></div>` : ""}
+  ${h && S.activo ? `<div class="tarjeta"><h3 style="margin-bottom:0">¿Qué tan segura está la IA?</h3>${medidor(h.prob, S.umbral)}
+    <p class="chica" style="margin:12px 0 0">Lo normal es que esté entre 45% y 60%. <b>Nunca está muy segura</b>, porque el mercado de un día para otro es casi impredecible. Por eso no la usamos para adivinar, sino como <b>freno</b>: cuando no ve claro, se sale.</p></div>` : ""}
+  <h2>¿Cómo le va desde que empezó?</h2>
+  <div class="compara">
+    <div class="tarjeta"><span class="chica">🧠 Mi sistema</span><span class="grande" style="display:block;font-size:24px;white-space:nowrap">${usd(S.valor, 0)}</span>
+      <span class="pill ${clase(g)}">${flecha(g)} ${pct(g)}</span></div>
+    <div class="tarjeta"><span class="chica">🛋️ Sin hacer nada</span><span class="grande" style="display:block;font-size:24px;white-space:nowrap">${usd(S.spy, 0)}</span>
+      <span class="pill ${clase(gs)}">${flecha(gs)} ${pct(gs)}</span></div></div>
+  <div class="tarjeta">${n >= 2 ? grafico([{valores: curva.map(x => x[2]), color: HEX[0]}, {valores: curva.map(x => x[1]), color: "var(--verde-btn)", grueso: true}], {alto: 230, base: c, etiquetasX: etiq})
+      + `<div class="leyenda"><span><i style="background:var(--verde-btn)"></i>Mi sistema</span><span><i style="background:${HEX[0]}"></i>Sin hacer nada</span></div>`
+      : '<p class="chica" style="margin:0">El gráfico aparece después del segundo día de bolsa.</p>'}
+    <p class="chica" style="margin:10px 0 0">Ambos empezaron con ${usd(c)} ficticios el ${curva.length ? fecha(curva[0][0]) : "—"}. Peor caída hasta ahora: sistema ${pctAbs(S.caida || 0)}, sin hacer nada ${pctAbs(S.caida_spy || 0)}.</p></div>
+  <div class="aviso oro"><b>Para juzgarlo, espera al menos 6 meses.</b> En días o semanas, ganar o perder es casi pura suerte.</div>
+  <h2>El examen: cómo le habría ido de ${ex.desde} a ${ex.hasta}</h2>
+  <div class="tarjeta"><p style="margin-top:0">Lo pusimos a prueba año por año, aprendiendo solo con los años anteriores (como si no supiera el futuro), con costos incluidos:</p>
+    <div class="compara" style="margin-bottom:12px">
+      <div><span class="chica">🧠 Mi sistema</span><br><b style="font-size:20px">${pct(ex.anual)} al año</b><br><span class="chica">peor caída −${pctAbs(ex.caida)}</span></div>
+      <div><span class="chica">🛋️ Sin hacer nada</span><br><b style="font-size:20px">${pct(ex.anual_spy)} al año</b><br><span class="chica">peor caída −${pctAbs(ex.caida_spy)}</span></div></div>
+    <p style="margin:0"><b>En palabras simples:</b> gana unos 2 a 3 puntos menos al año, pero en los peores sustos (como el COVID en 2020 o la caída de 2022) pierde bastante menos. Está invertido ${pctAbs(ex.dias_invertido)} de los días.</p>
+    <p class="chica" style="margin:10px 0 0">Cuando decide quedarse, el día siguiente sube ${pctAbs(ex.acierta)} de las veces (sin hacer nada: ${pctAbs(ex.acierta_spy)}). O sea: <b>no adivina mejor</b>, solo se cuida mejor. Nadie puede prometer ganar «casi siempre».</p></div>
+  <h2>Últimas decisiones</h2>
+  <div class="tarjeta"><ul class="lista">${dec}</ul></div>
+  <h2>¿Cómo lo enciendo o lo apago?</h2>
+  <div class="tarjeta">
+    <div class="paso"><span class="n">1</span><span>Abre el interruptor en GitHub (con tu cuenta iniciada):<br><a href="${REPO}/edit/main/sistema/config.json" target="_blank" rel="noopener"><b>Abrir el interruptor ›</b></a></span></div>
+    <div class="paso"><span class="n">2</span><span>Cambia <code>"activo": true</code> por <code>"activo": false</code> para apagarlo (o al revés para encenderlo).</span></div>
+    <div class="paso"><span class="n">3</span><span>Toca el botón verde <b>Commit changes</b>. Desde la próxima decisión, el sistema obedece.</span></div>
+    <p class="chica" style="margin:6px 0 0">Apagado, vende todo y se queda en efectivo. No vuelve a invertir hasta que lo enciendas.</p></div>
+  <details class="tarjeta"><summary><b>¿Cómo funciona por dentro?</b></summary>
+    <p>Cada día de bolsa, a la <b>1:30 p.m. de Lima</b> (con un respaldo a las 2:15 p.m.), una computadora de GitHub descarga los precios de hoy y le pregunta a la IA: <i>¿subirá SPY de este cierre al próximo?</i></p>
+    <p>La IA es un «bosque aleatorio»: cientos de árboles de decisión que miran 30 datos (cómo se movió la bolsa en los últimos días, si está sobre su promedio, el miedo del mercado o VIX, bonos, oro…) y votan. Aprendió con todos los días desde 2004.</p>
+    <p>Si la probabilidad pasa de ${Math.round(S.umbral * 100)}%, se queda invertido; si no, sale a efectivo. Después del cierre se anota el resultado con el precio real.</p>
+    <p class="chica" style="margin:0">${S.alpaca ? "✅ También envía la orden a la cuenta de práctica de Alpaca (dinero ficticio)." : "Por ahora solo lleva su propia cuenta ficticia. Se puede conectar a una cuenta de práctica de Alpaca más adelante."}</p></details>
+  <p class="chica" style="text-align:center">Actualizado: ${S.actualizado ? new Date(S.actualizado).toLocaleString("es-PE", {timeZone: "America/Lima", day: "numeric", month: "short", hour: "numeric", minute: "2-digit"}) : "—"}</p>
+  ${pie()}`;
+}
 const NAV = [["", "inicio", "Inicio"], ["mercado", "mercado", "Mercado"], ["simulador", "simulador", "Simulador"], ["robots", "robots", "Robots"], ["ajustes", "ajustes", "Ajustes"]];
 function pintarNav(r) {
   document.querySelector("#nav .in").innerHTML = NAV.map(([ruta, ic, txt]) =>
@@ -1183,7 +1284,7 @@ function pintarNav(r) {
 }
 
 /* ---------- navegación ---------- */
-const PANTALLAS = {"": inicio, mercado, simulador, robots, historia, calculadora, ayuda, ajustes};
+const PANTALLAS = {"": inicio, mercado, simulador, robots, historia, calculadora, ayuda, ajustes, sistema: miSistema};
 function ir(r) { location.hash = r ? "#" + r : "#"; }
 function pintar(conScroll = false) {
   const r = location.hash.replace("#", "");

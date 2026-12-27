@@ -1,0 +1,14 @@
+{
+ "decisiones": {
+  "2026-12-24": {
+   "pos": 1,
+   "prob": 0.5684,
+   "precio": 740.23,
+   "hora": "07:27 UTC",
+   "motivo": "La IA ve una probabilidad de 57% de que suba: se queda invertido."
+  }
+ },
+ "registro": [
+  "2026-12-24 07:27Z pos=1 p=0.568 "
+ ]
+}

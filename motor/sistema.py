@@ -1,0 +1,255 @@
+"""
+SISTEMA AUTÓNOMO CON FRENO DE IA
+================================
+Cada día de bolsa, antes del cierre, decide si quedarse invertido en SPY
+(acciones de EE. UU.) hasta el cierre del día siguiente, o salir a efectivo.
+
+Cómo decide: un "bosque aleatorio" (modelo de inteligencia artificial) entrenado con
+todos los días desde 2004 estima la probabilidad de que SPY suba mañana. Si la
+probabilidad supera el umbral (sistema/config.json, 0.53 por defecto) se queda
+invertido; si no, sale a efectivo. En el examen de 2012 a 2026 esto redujo la peor
+caída de −34% a cerca de −24%, a cambio de ganar unos 2–3 puntos menos al año.
+
+Interruptor: sistema/config.json → "activo": false. Apagado, el sistema pasa a
+efectivo y no vuelve a invertir hasta que lo enciendas.
+
+Cuenta: siempre lleva una cuenta ficticia propia (capital_ficticio). Si además
+"ejecutar_en_alpaca" es true y existen los secretos ALPACA_KEY y ALPACA_SECRET,
+envía la orden a la cuenta de práctica de Alpaca (paper trading).
+
+Uso:
+  python motor/sistema.py            decidir (se ejecuta antes del cierre)
+  python motor/sistema.py --valorar  solo recalcular resultados (después del cierre)
+"""
+import argparse
+import json
+import math
+import os
+import sys
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
+
+import numpy as np
+import pandas as pd
+
+RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CONFIG = os.path.join(RAIZ, "sistema", "config.json")
+ESTADO = os.path.join(RAIZ, "sistema", "decisiones.json")
+SALIDA = os.path.join(RAIZ, "docs", "sistema.json")
+TICKERS = ["SPY", "QQQ", "TLT", "GLD", "EFA", "IEF", "^VIX"]
+COSTO_IDA_VUELTA = 0.0003     # 0.03% por entrar y salir (se cobra la mitad en cada cambio)
+SEMILLAS = (1, 2, 3)          # se promedian varios bosques para que no dependa de la suerte de uno
+NY = ZoneInfo("America/New_York")
+
+
+# ------------------------------------------------------------------ datos
+def descargar() -> pd.DataFrame:
+    import yfinance as yf
+    raw = yf.download(TICKERS, start="2003-01-01", auto_adjust=False, progress=False, group_by="ticker")
+    raw = raw[raw[("SPY", "Close")].notna()].ffill()   # solo días con bolsa abierta
+    if len(raw) < 4000:
+        sys.exit("No se pudieron descargar suficientes precios.")
+    return raw
+
+
+def rasgos(raw: pd.DataFrame) -> pd.DataFrame:
+    """Todo lo que se conoce con el precio de cierre (o el último precio) de cada día."""
+    c = lambda t, k="Close": raw[(t, k)]
+    spy_c = c("SPY")
+    X = pd.DataFrame(index=raw.index)
+    r = spy_c.pct_change()
+    for n in (1, 2, 3, 5, 10, 20, 60):
+        X[f"r{n}"] = spy_c / spy_c.shift(n) - 1
+    for n in (5, 20, 50, 200):
+        X[f"ma{n}"] = spy_c / spy_c.rolling(n).mean() - 1
+    d = spy_c.diff()
+    for n in (2, 14):
+        up = d.clip(lower=0).ewm(alpha=1 / n, adjust=False).mean()
+        dn = (-d.clip(upper=0)).ewm(alpha=1 / n, adjust=False).mean()
+        X[f"rsi{n}"] = 100 - 100 / (1 + up / dn)
+    X["vol20"] = r.rolling(20).std()
+    X["rango"] = (c("SPY", "High") - c("SPY", "Low")) / spy_c
+    X["ayer_oc"] = spy_c / c("SPY", "Open") - 1
+    vix = c("^VIX")
+    X["vix"] = vix
+    X["vix_ch"] = vix.pct_change()
+    X["vix_ma"] = vix / vix.rolling(20).mean() - 1
+    for t in ("QQQ", "TLT", "GLD", "EFA", "IEF"):
+        X[f"{t}_r1"] = c(t).pct_change()
+        X[f"{t}_r5"] = c(t).pct_change(5)
+    X["dia_semana"] = raw.index.dayofweek
+    return X
+
+
+def probabilidad_hoy(raw: pd.DataFrame) -> tuple[float, str]:
+    """Entrena con toda la historia hasta ayer y estima la probabilidad de que SPY suba mañana."""
+    from sklearn.ensemble import RandomForestClassifier
+    X = rasgos(raw)
+    spy_c = raw[("SPY", "Close")]
+    y = (spy_c.shift(-1) / spy_c - 1 > 0).astype(int)
+    datos = pd.concat([X, y.rename("y")], axis=1)
+    entreno = datos.iloc[:-1].dropna()
+    entreno = entreno[entreno.index >= "2004-01-01"]
+    hoy = X.iloc[[-1]]
+    if hoy.isna().any(axis=None):
+        hoy = hoy.fillna(X.iloc[:-1].ffill().iloc[[-1]])
+    probs = []
+    for s in SEMILLAS:
+        m = RandomForestClassifier(n_estimators=300, min_samples_leaf=50, max_features=0.3, n_jobs=-1, random_state=s)
+        m.fit(entreno[X.columns], entreno["y"])
+        probs.append(m.predict_proba(hoy[X.columns])[0, 1])
+    return float(np.mean(probs)), X.index[-1].strftime("%Y-%m-%d")
+
+
+# ------------------------------------------------------------------ cuenta ficticia
+def cargar(ruta, defecto):
+    if os.path.exists(ruta):
+        with open(ruta, encoding="utf-8") as f:
+            return json.load(f)
+    return defecto
+
+
+def dia_cerrado(raw: pd.DataFrame) -> pd.Series:
+    """Precios de cierre definitivos (quita la fila de hoy si la bolsa aún no cerró)."""
+    c = raw[("SPY", "Close")].copy()
+    ahora = datetime.now(NY)
+    if c.index[-1].date() == ahora.date() and (ahora.hour, ahora.minute) < (16, 5):
+        c = c.iloc[:-1]
+    return c
+
+
+def valorar(estado: dict, cierres: pd.Series, capital: float) -> dict:
+    """Recalcula la cuenta desde la primera decisión con los cierres reales."""
+    dec = estado["decisiones"]
+    if not dec:
+        return {"curva": [], "valor": capital, "spy": capital}
+    fechas = [d.strftime("%Y-%m-%d") for d in cierres.index]
+    inicio = min(dec)
+    if inicio not in fechas:
+        return {"curva": [[inicio, capital, capital]], "valor": capital, "spy": capital}
+    i0 = fechas.index(inicio)
+    valor, spy_val, pos_prev = capital, capital, 0
+    curva = [[inicio, round(valor, 2), round(spy_val, 2)]]
+    pos_actual = dec[inicio]["pos"]
+    # el costo de la primera entrada se cobra el día de la decisión
+    if pos_actual:
+        valor *= 1 - COSTO_IDA_VUELTA / 2
+        curva[0][1] = round(valor, 2)
+    pos_prev = pos_actual
+    for i in range(i0 + 1, len(fechas)):
+        r = cierres.iloc[i] / cierres.iloc[i - 1] - 1
+        valor *= 1 + pos_prev * r
+        spy_val *= 1 + r
+        hoy = fechas[i]
+        pos_hoy = dec[hoy]["pos"] if hoy in dec else pos_prev   # si un día no corrió, mantiene lo de antes
+        if pos_hoy != pos_prev:
+            valor *= 1 - COSTO_IDA_VUELTA / 2
+        pos_prev = pos_hoy
+        curva.append([hoy, round(valor, 2), round(spy_val, 2)])
+    serie = pd.Series([x[1] for x in curva])
+    caida = float((serie / serie.cummax() - 1).min()) if len(serie) else 0.0
+    serie_spy = pd.Series([x[2] for x in curva])
+    caida_spy = float((serie_spy / serie_spy.cummax() - 1).min()) if len(serie_spy) else 0.0
+    return {"curva": curva, "valor": round(valor, 2), "spy": round(spy_val, 2),
+            "caida": round(caida, 4), "caida_spy": round(caida_spy, 4)}
+
+
+# ------------------------------------------------------------------ Alpaca (cuenta de práctica)
+def alpaca(pos_deseada: int, precio: float) -> str:
+    """Envía la orden a la cuenta de práctica de Alpaca. Devuelve un texto con lo que hizo."""
+    import requests
+    key, secret = os.environ.get("ALPACA_KEY"), os.environ.get("ALPACA_SECRET")
+    if not key or not secret:
+        return "Alpaca: faltan los secretos ALPACA_KEY y ALPACA_SECRET; solo se movió la cuenta ficticia."
+    base = "https://paper-api.alpaca.markets"
+    h = {"APCA-API-KEY-ID": key, "APCA-API-SECRET-KEY": secret}
+    reloj = requests.get(f"{base}/v2/clock", headers=h, timeout=20).json()
+    if not reloj.get("is_open"):
+        return "Alpaca: la bolsa está cerrada; no se envió orden."
+    ahora = datetime.now(NY)
+    if (ahora.hour, ahora.minute) >= (15, 49):
+        return "Alpaca: ya pasó la hora límite de órdenes al cierre (3:49 p.m. de Nueva York); no se envió orden."
+    # si una ejecución anterior de hoy ya dejó órdenes pendientes, se cancelan para no duplicar
+    pendientes = requests.get(f"{base}/v2/orders", headers=h, params={"status": "open", "symbols": "SPY"}, timeout=20)
+    if pendientes.status_code == 200:
+        for o in pendientes.json():
+            requests.delete(f"{base}/v2/orders/{o['id']}", headers=h, timeout=20)
+    r = requests.get(f"{base}/v2/positions/SPY", headers=h, timeout=20)
+    tiene = int(float(r.json().get("qty", 0))) if r.status_code == 200 else 0
+    if pos_deseada == 1 and tiene == 0:
+        cuenta = requests.get(f"{base}/v2/account", headers=h, timeout=20).json()
+        qty = math.floor(float(cuenta["cash"]) * 0.97 / precio)
+        if qty < 1:
+            return "Alpaca: no alcanza el efectivo para comprar 1 acción."
+        orden = {"symbol": "SPY", "qty": str(qty), "side": "buy", "type": "market", "time_in_force": "cls"}
+    elif pos_deseada == 0 and tiene > 0:
+        orden = {"symbol": "SPY", "qty": str(tiene), "side": "sell", "type": "market", "time_in_force": "cls"}
+    else:
+        return f"Alpaca: no hace falta operar (tiene {tiene} acciones de SPY)."
+    resp = requests.post(f"{base}/v2/orders", headers=h, json=orden, timeout=20)
+    if resp.status_code >= 300:
+        return f"Alpaca: la orden fue rechazada ({resp.status_code}): {resp.text[:200]}"
+    return f"Alpaca: orden enviada para el cierre: {'comprar' if orden['side'] == 'buy' else 'vender'} {orden['qty']} acciones de SPY."
+
+
+# ------------------------------------------------------------------ principal
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--valorar", action="store_true", help="solo recalcular resultados con los cierres")
+    ap.add_argument("--precios", help="(pruebas) archivo .pkl con precios en lugar de descargar")
+    ap.add_argument("--hoy", help="(pruebas) simular que hoy es esta fecha YYYY-MM-DD")
+    args = ap.parse_args()
+
+    cfg = cargar(CONFIG, {"activo": True, "umbral": 0.53, "capital_ficticio": 10000, "ejecutar_en_alpaca": False})
+    estado = cargar(ESTADO, {"decisiones": {}, "registro": []})
+    raw = pd.read_pickle(args.precios) if args.precios else descargar()
+    if args.hoy:
+        raw = raw.loc[:args.hoy]
+
+    aviso = ""
+    if not args.valorar:
+        prob, fecha = probabilidad_hoy(raw)
+        precio = float(raw[("SPY", "Close")].iloc[-1])
+        if not cfg.get("activo", True):
+            pos, motivo = 0, "El sistema está apagado: pasa a efectivo y no invierte."
+        elif prob > cfg.get("umbral", 0.53):
+            pos, motivo = 1, f"La IA ve una probabilidad de {prob:.0%} de que suba: se queda invertido."
+        else:
+            pos, motivo = 0, f"La IA ve solo {prob:.0%} de probabilidad de que suba: sale a efectivo por precaución."
+        ya = estado["decisiones"].get(fecha)
+        if ya and ya["pos"] == pos:
+            aviso = "Ya había una decisión para hoy; se mantiene."
+        estado["decisiones"][fecha] = {"pos": pos, "prob": round(prob, 4), "precio": round(precio, 2),
+                                       "hora": datetime.now(timezone.utc).strftime("%H:%M UTC"), "motivo": motivo}
+        if cfg.get("ejecutar_en_alpaca") and not args.hoy:
+            aviso = alpaca(pos, precio)
+        estado["registro"] = (estado.get("registro", []) + [f"{fecha} {datetime.now(timezone.utc):%H:%M}Z pos={pos} p={prob:.3f} {aviso}"])[-200:]
+        os.makedirs(os.path.dirname(ESTADO), exist_ok=True)
+        with open(ESTADO, "w", encoding="utf-8") as f:
+            json.dump(estado, f, ensure_ascii=False, indent=1)
+        print(f"{fecha}: pos={pos} prob={prob:.3f} · {motivo} {aviso}")
+
+    cierres = dia_cerrado(raw)
+    res = valorar(estado, cierres, cfg.get("capital_ficticio", 10000))
+    ult = max(estado["decisiones"]) if estado["decisiones"] else None
+    salida = {
+        "actualizado": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%MZ"),
+        "activo": bool(cfg.get("activo", True)),
+        "umbral": cfg.get("umbral", 0.53),
+        "alpaca": bool(cfg.get("ejecutar_en_alpaca")),
+        "capital": cfg.get("capital_ficticio", 10000),
+        "hoy": dict(estado["decisiones"][ult], fecha=ult) if ult else None,
+        "decisiones": [dict(v, fecha=k) for k, v in sorted(estado["decisiones"].items())][-40:][::-1],
+        **res,
+        "examen": {"desde": "2012", "hasta": "2026", "anual": 0.101, "caida": -0.24,
+                   "anual_spy": 0.125, "caida_spy": -0.34, "acierta": 0.544,
+                   "acierta_spy": 0.547, "dias_invertido": 0.65},
+    }
+    os.makedirs(os.path.dirname(SALIDA), exist_ok=True)
+    with open(SALIDA, "w", encoding="utf-8") as f:
+        json.dump(salida, f, ensure_ascii=False, separators=(",", ":"))
+    print(f"Cuenta ficticia: {res['valor']:,.2f} · SPY sin hacer nada: {res['spy']:,.2f}")
+
+
+if __name__ == "__main__":
+    main()

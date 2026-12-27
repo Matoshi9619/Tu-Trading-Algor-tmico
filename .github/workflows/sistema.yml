@@ -1,0 +1,52 @@
+name: Sistema autónomo (decisión diaria)
+
+on:
+  schedule:
+    # Antes del cierre de Nueva York, en invierno y en verano:
+    # 18:30 UTC = 1:30 p.m. Lima · 19:15 UTC = 2:15 p.m. Lima (respaldo)
+    - cron: "30 18 * * 1-5"
+    - cron: "15 19 * * 1-5"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+# Grupo propio: si compartiera el grupo "datos", una descarga de velas en cola
+# podría cancelar la decisión del día.
+concurrency:
+  group: sistema
+  cancel-in-progress: false
+
+jobs:
+  decidir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Instalar librerías
+        run: pip install -r motor/requirements.txt
+
+      - name: Decidir
+        env:
+          ALPACA_KEY: ${{ secrets.ALPACA_KEY }}
+          ALPACA_SECRET: ${{ secrets.ALPACA_SECRET }}
+        run: python motor/sistema.py
+
+      - name: Guardar
+        run: |
+          git config user.name "robot-inversion"
+          git config user.email "robot-inversion@users.noreply.github.com"
+          git add sistema/decisiones.json docs/sistema.json
+          git diff --cached --quiet && exit 0
+          git commit -m "Sistema: decisión $(date -u +%Y-%m-%dT%H:%MZ)"
+          for i in 1 2 3 4 5; do
+            git pull --rebase origin main && git push && exit 0
+            sleep $((i * 7))
+          done
+          exit 1

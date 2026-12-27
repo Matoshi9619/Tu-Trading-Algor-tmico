@@ -1,5 +1,5 @@
 // Permite abrir la app sin internet mostrando los últimos datos guardados.
-const CACHE = "trading-v14";
+const CACHE = "trading-v15";
 const BASE = ["./", "index.html", "app-v2.webmanifest", "logo-v2-192.png", "logo-v2-512.png", "logo-v2-maskable-512.png"];
 
 self.addEventListener("install", e => {
@@ -15,7 +15,7 @@ self.addEventListener("fetch", e => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== location.origin) return;
   // siempre intenta la red primero (datos y app nuevos); si no hay internet, usa lo guardado
-  const clave = url.pathname.endsWith("data.json") ? new Request(url.origin + url.pathname) : e.request;
+  const clave = url.pathname.endsWith(".json") ? new Request(url.origin + url.pathname) : e.request;
   e.respondWith(
     fetch(e.request).then(r => {
       if (r.ok) { const copia = r.clone(); caches.open(CACHE).then(c => c.put(clave, copia)); }

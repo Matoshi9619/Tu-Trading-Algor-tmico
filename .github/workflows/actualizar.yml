@@ -35,11 +35,14 @@ jobs:
       - name: Descargar precios y calcular
         run: python motor/actualizar.py
 
+      - name: Resultados del sistema autónomo con los cierres reales
+        run: python motor/sistema.py --valorar || echo "El sistema aún no tiene decisiones"
+
       - name: Guardar resultados
         run: |
           git config user.name "robot-inversion"
           git config user.email "robot-inversion@users.noreply.github.com"
-          git add docs/data.json motor/estado_robots.json
+          git add docs/data.json motor/estado_robots.json docs/sistema.json
           git diff --cached --quiet && exit 0
           git commit -m "Datos del $(date -u +%Y-%m-%d)"
           git pull --rebase origin main
