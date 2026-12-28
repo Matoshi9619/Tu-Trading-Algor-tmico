@@ -334,6 +334,30 @@ def main():
             estado["alarma"] = hoy_ny; guardar_estado(estado)
             print(f"ALARMA: hoy no hubo decisión (aviso enviado a {n} celular(es)).")
 
+    # Resumen semanal: el viernes en la noche (o el último día de bolsa de la semana), una sola vez
+    if args.valorar and cerrado_hoy and not args.hoy and estado.get("resumen") != hoy_ny and len(res["curva"]) >= 2:
+        d_hoy = cierres.index[-1]
+        sig = d_hoy + pd.offsets.BDay(1)
+        if d_hoy.weekday() == 4 or sig.isocalendar().week != d_hoy.isocalendar().week:
+            curva = res["curva"]
+            lunes = (d_hoy - pd.Timedelta(days=d_hoy.weekday())).strftime("%Y-%m-%d")
+            antes = [x for x in curva if x[0] < lunes]
+            base = antes[-1] if antes else curva[0]
+            fin = curva[-1]
+            sem_s, sem_p = fin[1] / base[1] - 1, fin[2] / base[2] - 1
+            dias = [d for f, d in estado["decisiones"].items() if f >= lunes]
+            inv = sum(d["pos"] for d in dias)
+            c = cfg.get("capital_ficticio", 10000)
+            txt = (f"📊 Resumen de la semana · hasta el {fecha_txt(fin[0])}\n\n"
+                   f"🧠 Mi sistema: {pct(sem_s)} esta semana\n🛋️ Sin hacer nada: {pct(sem_p)}\n"
+                   f"Estuvo invertido {inv} de {len(dias)} día(s).\n\n"
+                   f"Desde que empezó:\nCuenta ficticia: {usd(fin[1])} ({pct(fin[1] / c - 1)})\n"
+                   f"Sin hacer nada: {usd(fin[2])} ({pct(fin[2] / c - 1)})\n\n"
+                   "Recuerda: en semanas sueltas ganar o perder es casi pura suerte. Lo que importa son los meses.")
+            n = tg_enviar(txt)
+            estado["resumen"] = hoy_ny; guardar_estado(estado)
+            print(f"Resumen semanal enviado a {n} celular(es).")
+
     if nueva and not args.hoy:
         n = tg_enviar(tg_texto_decision(nueva, estado["decisiones"][nueva], res, cfg))
         print(f"Aviso de Telegram enviado a {n} celular(es)." if os.environ.get("TELEGRAM_TOKEN") else "Telegram sin configurar (falta TELEGRAM_TOKEN).")
