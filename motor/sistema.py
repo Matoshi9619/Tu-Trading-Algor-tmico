@@ -219,7 +219,9 @@ def tg_registrar() -> list:
     reg = cargar(TELEGRAM, {"chats": [], "ultimo_update": 0})
     r = tg_api("getUpdates", offset=reg.get("ultimo_update", 0) + 1, timeout=0)
     if not r or not r.get("ok"):
+        print("Telegram rechazó la consulta:", (r or {}).get("description", "sin respuesta"), "· revisa el token guardado en GitHub")
         return reg["chats"]
+    print(f"Telegram: {len(r['result'])} mensaje(s) nuevo(s) para el bot.")
     cambio = False
     for u in r["result"]:
         reg["ultimo_update"] = max(reg.get("ultimo_update", 0), u["update_id"]); cambio = True
