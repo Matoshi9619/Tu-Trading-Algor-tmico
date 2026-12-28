@@ -198,7 +198,7 @@ MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "
 def fecha_txt(iso):
     a, m, d = iso.split("-"); return f"{int(d)} {MESES[int(m) - 1]}"
 def usd(x): return "US$ " + f"{x:,.0f}"
-def pct(x): return f"{x * 100:+.1f}%".replace("-", "−")
+def pct(x): return "0.0%" if abs(x) < 0.0005 else f"{x * 100:+.1f}%".replace("-", "−")
 
 
 def tg_api(metodo, **datos):
