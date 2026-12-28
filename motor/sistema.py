@@ -221,7 +221,8 @@ def tg_registrar() -> list:
     if not r or not r.get("ok"):
         print("Telegram rechazó la consulta:", (r or {}).get("description", "sin respuesta"), "· revisa el token guardado en GitHub")
         return reg["chats"]
-    print(f"Telegram: {len(r['result'])} mensaje(s) nuevo(s) para el bot.")
+    yo = (tg_api("getMe") or {}).get("result", {})
+    print(f"Telegram: bot @{yo.get('username', '?')} · {len(r['result'])} mensaje(s) nuevo(s).")
     cambio = False
     for u in r["result"]:
         reg["ultimo_update"] = max(reg.get("ultimo_update", 0), u["update_id"]); cambio = True
