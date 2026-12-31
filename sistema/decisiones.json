@@ -20,6 +20,13 @@
    "precio": 729.61,
    "hora": "00:29 UTC",
    "motivo": "La IA ve solo 52% de probabilidad de que suba: sale a efectivo por precaución."
+  },
+  "2026-12-31": {
+   "pos": 0,
+   "prob": 0.4867,
+   "precio": 723.41,
+   "hora": "23:49 UTC",
+   "motivo": "La IA ve solo 49% de probabilidad de que suba: sale a efectivo por precaución."
   }
  },
  "registro": [
@@ -27,7 +34,8 @@
   "2026-12-24 07:30Z pos=1 p=0.568 Ya había una decisión para hoy; se mantiene.",
   "2026-12-29 23:51Z pos=1 p=0.566 ",
   "2026-12-30 23:53Z pos=0 p=0.521 ",
-  "2026-12-30 00:29Z pos=0 p=0.521 Ya había una decisión para hoy; se mantiene."
+  "2026-12-30 00:29Z pos=0 p=0.521 Ya había una decisión para hoy; se mantiene.",
+  "2026-12-31 23:49Z pos=0 p=0.487 "
  ],
  "alarma": "2026-12-28"
 }
