@@ -1,6 +1,6 @@
 {
  "inicio": "2026-10-07",
- "ultima": "2026-12-30",
+ "ultima": "2026-12-31",
  "historial": [
   {
    "fecha": "2026-10-07",
@@ -478,6 +478,15 @@
    "3. Filtro de tendencia": 9378.05,
    "4. Rotación por momentum": 9332.25,
    "5. Rebote de corto plazo RSI": 9838.29
+  },
+  {
+   "fecha": "2026-12-31",
+   "0. Comprar y mantener SPY": 9298.36,
+   "1. Cartera 60/40": 9597.44,
+   "2. Cruce de medias 50/200": 9289.06,
+   "3. Filtro de tendencia": 9279.78,
+   "4. Rotación por momentum": 9274.3,
+   "5. Rebote de corto plazo RSI": 9838.29
   }
  ],
  "operaciones": [
@@ -578,6 +587,41 @@
    "activo": "SPY",
    "accion": "vendió",
    "monto": 9848.14
+  },
+  {
+   "fecha": "2026-12-31",
+   "robot": "2. Cruce de medias 50/200",
+   "activo": "SPY",
+   "accion": "vendió",
+   "monto": 9298.36
+  },
+  {
+   "fecha": "2026-12-31",
+   "robot": "3. Filtro de tendencia",
+   "activo": "SPY",
+   "accion": "vendió",
+   "monto": 9298.36
+  },
+  {
+   "fecha": "2026-12-31",
+   "robot": "3. Filtro de tendencia",
+   "activo": "IEF",
+   "accion": "compró",
+   "monto": 9279.78
+  },
+  {
+   "fecha": "2026-12-31",
+   "robot": "4. Rotación por momentum",
+   "activo": "EFA",
+   "accion": "vendió",
+   "monto": 9292.86
+  },
+  {
+   "fecha": "2026-12-31",
+   "robot": "4. Rotación por momentum",
+   "activo": "SPY",
+   "accion": "compró",
+   "monto": 9274.3
   }
  ],
  "carteras": {
@@ -595,21 +639,19 @@
    }
   },
   "2. Cruce de medias 50/200": {
-   "efectivo": 0.0,
-   "pos": {
-    "SPY": 12.853516850541503
-   }
+   "efectivo": 9289.063917383344,
+   "pos": {}
   },
   "3. Filtro de tendencia": {
    "efectivo": 0.0,
    "pos": {
-    "SPY": 12.853516850541503
+    "IEF": 103.54590324540034
    }
   },
   "4. Rotación por momentum": {
    "efectivo": 0.0,
    "pos": {
-    "EFA": 93.78205677951665
+    "SPY": 12.820249715887883
    }
   },
   "5. Rebote de corto plazo RSI": {
